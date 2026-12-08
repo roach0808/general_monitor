@@ -23,8 +23,9 @@ DB_PATH = "linkedin_monitor.db"
 # ---------------------------------------------------------------------------
 
 def init_db():
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
     cur = con.cursor()
     cur.executescript("""
         CREATE TABLE IF NOT EXISTS seen_messages (
@@ -67,8 +68,10 @@ def init_db():
 
 
 def get_db():
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
     return con
 
 
