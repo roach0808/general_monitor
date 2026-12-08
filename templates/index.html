@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LinkedIn Monitor</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+  :root {
+    --bg: #0f0f13;
+    --surface: #18181f;
+    --surface2: #22222d;
+    --border: #2e2e3e;
+    --accent: #0a66c2;
+    --accent-soft: #1e3a5f;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #f59e0b;
+    --text: #e8e8f0;
+    --muted: #8888aa;
+    --msg-color: #60a5fa;
+    --inv-color: #a78bfa;
+    --radius: 10px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    min-height: 100vh;
+  }
+
+  /* ---- Layout ---- */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  header h1 .li-logo {
+    width: 22px; height: 22px;
+    background: var(--accent);
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fff;
+  }
+
+  #connection-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--yellow);
+    display: inline-block;
+  }
+  #connection-dot.connected { background: var(--green); }
+
+  .main {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 0;
+    min-height: calc(100vh - 51px);
+  }
+
+  /* ---- Sidebar ---- */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    overflow-y: auto;
+  }
+
+  .sidebar h2 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .profile-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color .15s;
+  }
+  .profile-card:hover, .profile-card.active { border-color: var(--accent); }
+
+  .profile-card .pname {
+    font-weight: 600;
+    font-size: 13px;
+    margin-bottom: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .profile-card .pemail {
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 8px;
+  }
+
+  .profile-card .badges {
+    display: flex; gap: 6px; flex-wrap: wrap;
+  }
+
+  .badge {
+    font-size: 11px; font-weight: 600;
+    padding: 2px 7px; border-radius: 20px;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .badge.msg { background: rgba(96,165,250,.15); color: var(--msg-color); }
+  .badge.inv { background: rgba(167,139,250,.15); color: var(--inv-color); }
+  .badge.ok  { background: rgba(34,197,94,.12); color: var(--green); }
+  .badge.err { background: rgba(239,68,68,.12); color: var(--red); }
+
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    display: inline-block;
+  }
+  .status-dot.on  { background: var(--green); }
+  .status-dot.off { background: var(--red); }
+
+  /* ---- Filters ---- */
+  .filter-bar {
+    display: flex; gap: 8px;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .filter-btn {
+    padding: 5px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer; font-size: 13px;
+    transition: all .15s;
+  }
+  .filter-btn:hover { border-color: var(--accent); color: var(--text); }
+  .filter-btn.active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+
+  .poll-btn {
+    margin-left: auto;
+    padding: 5px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer; font-size: 12px;
+    transition: all .15s;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .poll-btn:hover { border-color: var(--green); color: var(--green); }
+
+  /* ---- Activity feed ---- */
+  .feed-wrap {
+    padding: 16px 20px;
+    overflow-y: auto;
+    max-height: calc(100vh - 51px - 51px);
+  }
+
+  .activity-item {
+    display: flex; gap: 12px;
+    padding: 12px 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 8px;
+    animation: slideIn .2s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .activity-icon {
+    width: 34px; height: 34px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 15px;
+  }
+  .activity-icon.message    { background: rgba(96,165,250,.18); }
+  .activity-icon.invitation { background: rgba(167,139,250,.18); }
+
+  .activity-body { flex: 1; min-width: 0; }
+
+  .activity-header {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 3px;
+  }
+
+  .activity-title { font-weight: 600; font-size: 13px; }
+
+  .activity-profile {
+    font-size: 11px; color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px; padding: 1px 7px;
+    white-space: nowrap;
+  }
+
+  .activity-type-tag {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .06em; border-radius: 10px; padding: 1px 7px;
+  }
+  .activity-type-tag.message    { background: rgba(96,165,250,.15); color: var(--msg-color); }
+  .activity-type-tag.invitation { background: rgba(167,139,250,.15); color: var(--inv-color); }
+
+  .activity-detail {
+    color: var(--muted); font-size: 12px;
+    overflow: hidden; text-overflow: ellipsis;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+
+  .activity-time { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  .empty-state {
+    text-align: center; color: var(--muted);
+    padding: 60px 20px; font-size: 14px;
+  }
+  .empty-state .icon { font-size: 36px; margin-bottom: 10px; }
+
+  /* ---- Toast ---- */
+  #toast-container {
+    position: fixed; bottom: 20px; right: 20px;
+    display: flex; flex-direction: column; gap: 8px; z-index: 9999;
+  }
+  .toast {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-left: 3px solid var(--green);
+    padding: 10px 16px; border-radius: var(--radius);
+    font-size: 13px; max-width: 320px;
+    animation: toastIn .2s ease;
+    box-shadow: 0 4px 20px rgba(0,0,0,.4);
+  }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateX(20px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  #last-update { font-size: 11px; color: var(--muted); }
+
+  @media (max-width: 700px) {
+    .main { grid-template-columns: 1fr; }
+    .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>
+    <span class="li-logo">in</span>
+    LinkedIn Monitor
+  </h1>
+  <div style="display:flex; align-items:center; gap:10px">
+    <span id="last-update"></span>
+    <span id="connection-dot"></span>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- Sidebar: profile list -->
+  <aside class="sidebar">
+    <h2>Profiles</h2>
+    <div id="profile-list">
+      {% for s in statuses %}
+      <div class="profile-card" data-email="{{ s.email }}" onclick="filterByProfile('{{ s.email }}', this)">
+        <div class="pname">{{ s.name }}</div>
+        <div class="pemail">{{ s.email }}</div>
+        <div class="badges">
+          <span class="badge {% if s.connected %}ok{% else %}err{% endif %}">
+            <span class="status-dot {% if s.connected %}on{% else %}off{% endif %}"></span>
+            {% if s.connected %}Connected{% else %}Offline{% endif %}
+          </span>
+          {% set cnt = counts.get(s.email, {}) %}
+          {% if cnt.get('message', 0) %}
+          <span class="badge msg">✉ {{ cnt['message'] }}</span>
+          {% endif %}
+          {% if cnt.get('invitation', 0) %}
+          <span class="badge inv">👤 {{ cnt['invitation'] }}</span>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <p style="color:var(--muted); font-size:12px">No profiles configured yet. Edit <code>config.yml</code>.</p>
+      {% endfor %}
+    </div>
+  </aside>
+
+  <!-- Main: activity feed -->
+  <div style="display:flex; flex-direction:column; overflow:hidden;">
+    <div class="filter-bar">
+      <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+      <button class="filter-btn" onclick="setFilter('message', this)">✉ Messages</button>
+      <button class="filter-btn" onclick="setFilter('invitation', this)">👤 Connections</button>
+      <button class="poll-btn" onclick="triggerPoll()">⟳ Poll now</button>
+    </div>
+
+    <div class="feed-wrap" id="feed">
+      <div class="empty-state">
+        <div class="icon">📡</div>
+        Loading activity…
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div id="toast-container"></div>
+
+<script>
+  const socket = io();
+  let currentFilter = 'all';
+  let currentProfile = null;
+  let allActivity = [];
+
+  // ---- SocketIO ----
+  socket.on('connect', () => {
+    document.getElementById('connection-dot').classList.add('connected');
+  });
+  socket.on('disconnect', () => {
+    document.getElementById('connection-dot').classList.remove('connected');
+  });
+
+  socket.on('new_activity', data => {
+    showToast(`${data.profile}: ${data.messages} msg, ${data.invitations} invite`);
+    loadActivity();
+    loadStatus();
+  });
+
+  socket.on('status_update', data => {
+    updateSidebar(data.profiles, data.counts);
+  });
+
+  // ---- Filters ----
+  function setFilter(type, btn) {
+    currentFilter = type;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderFeed();
+  }
+
+  function filterByProfile(email, card) {
+    if (currentProfile === email) {
+      currentProfile = null;
+      document.querySelectorAll('.profile-card').forEach(c => c.classList.remove('active'));
+    } else {
+      currentProfile = email;
+      document.querySelectorAll('.profile-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+    }
+    renderFeed();
+  }
+
+  // ---- Activity ----
+  async function loadActivity() {
+    const r = await fetch('/api/activity?limit=100');
+    allActivity = await r.json();
+    document.getElementById('last-update').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    renderFeed();
+  }
+
+  function renderFeed() {
+    let items = allActivity;
+    if (currentFilter !== 'all') {
+      items = items.filter(i => i.event_type === currentFilter);
+    }
+    if (currentProfile) {
+      items = items.filter(i => i.profile_email === currentProfile);
+    }
+
+    const feed = document.getElementById('feed');
+    if (!items.length) {
+      feed.innerHTML = '<div class="empty-state"><div class="icon">🔍</div>No activity yet. Waiting for LinkedIn updates…</div>';
+      return;
+    }
+    feed.innerHTML = items.map(item => `
+      <div class="activity-item">
+        <div class="activity-icon ${item.event_type}">
+          ${item.event_type === 'message' ? '✉️' : '👤'}
+        </div>
+        <div class="activity-body">
+          <div class="activity-header">
+            <span class="activity-title">${esc(item.title)}</span>
+            <span class="activity-type-tag ${item.event_type}">
+              ${item.event_type === 'message' ? 'Message' : 'Invite'}
+            </span>
+            <span class="activity-profile">${esc(item.profile_name)}</span>
+          </div>
+          ${item.detail ? `<div class="activity-detail">${esc(item.detail)}</div>` : ''}
+        </div>
+        <div class="activity-time">${formatTime(item.created_at)}</div>
+      </div>
+    `).join('');
+  }
+
+  // ---- Status sidebar ----
+  function updateSidebar(profiles, counts) {
+    const list = document.getElementById('profile-list');
+    list.innerHTML = profiles.map(s => {
+      const cnt = counts[s.email] || {};
+      const msgBadge = cnt.message  ? `<span class="badge msg">✉ ${cnt.message}</span>` : '';
+      const invBadge = cnt.invitation ? `<span class="badge inv">👤 ${cnt.invitation}</span>` : '';
+      const active = currentProfile === s.email ? 'active' : '';
+      return `
+        <div class="profile-card ${active}" data-email="${esc(s.email)}" onclick="filterByProfile('${esc(s.email)}', this)">
+          <div class="pname">${esc(s.name)}</div>
+          <div class="pemail">${esc(s.email)}</div>
+          <div class="badges">
+            <span class="badge ${s.connected ? 'ok' : 'err'}">
+              <span class="status-dot ${s.connected ? 'on' : 'off'}"></span>
+              ${s.connected ? 'Connected' : 'Offline'}
+            </span>
+            ${msgBadge}${invBadge}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function loadStatus() {
+    const r = await fetch('/api/status');
+    const data = await r.json();
+    updateSidebar(data.profiles, data.counts);
+  }
+
+  // ---- Poll now ----
+  async function triggerPoll() {
+    await fetch('/api/poll', { method: 'POST' });
+    showToast('Polling LinkedIn…', 'info');
+  }
+
+  // ---- Toast ----
+  function showToast(msg, type = 'success') {
+    const c = document.getElementById('toast-container');
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.style.borderLeftColor = type === 'info' ? 'var(--accent)' : 'var(--green)';
+    t.textContent = msg;
+    c.appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+  }
+
+  // ---- Helpers ----
+  function esc(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function formatTime(iso) {
+    const d = new Date(iso + 'Z');
+    const now = new Date();
+    const diff = Math.floor((now - d) / 1000);
+    if (diff < 60) return 'Just now';
+    if (diff < 3600) return Math.floor(diff/60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff/3600) + 'h ago';
+    return d.toLocaleDateString();
+  }
+
+  // ---- Init ----
+  loadActivity();
+  setInterval(loadActivity, 30000); // refresh every 30s as fallback
+</script>
+</body>
+</html>
